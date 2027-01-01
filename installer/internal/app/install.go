@@ -225,7 +225,7 @@ func policyFor(lock store.Lock) Policy {
 	commands := []string{
 		"analyze", "case open", "case analyze", "case list", "case show",
 		"context", "sync", "status", "doctor", "tool list", "demo",
-		"lab status", "lab install", "lab canary", "lab remove",
+		"lab status", "lab install", "lab canary", "lab remove", "av scan",
 	}
 	if len(labs) > 0 {
 		commands = append(commands, "lab run --recipe run-script", "lab run --recipe run-binary")

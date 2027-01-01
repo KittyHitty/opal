@@ -52,6 +52,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return a.toolCmd(args[1:])
 	case "lab":
 		return a.labCmd(args[1:])
+	case "av":
+		return a.avCmd(args[1:])
 	default:
 		fmt.Fprintf(stderr, "opal: unknown command %q\n\n", args[0])
 		a.usage(stderr)
@@ -65,7 +67,8 @@ func (a *app) usage(w io.Writer) {
 Usage:
   opal install [--yes] [--agents opencode,claude,codex] [--no-lab] [--static-only]
   opal lab status | install | canary | remove
-  opal lab run --case <case-id> --recipe run-script [--json]
+  opal lab run --case <case-id> --recipe run-script|run-binary [--json]
+  opal av scan --case <case-id> [--json]
   opal analyze <path> [--json]
   opal case open <path> [--json]
   opal case analyze <case-id> [--json]

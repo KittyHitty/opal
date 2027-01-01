@@ -76,6 +76,10 @@ Zip, tar, tar.gz, and tgz files are unpacked under the case's `unpacked/` direct
 Recipes: `run-script` runs the sample under `/bin/sh` (busybox); `run-binary` places the sample at `/work/target` and executes it. Neither supports package managers, documents, installers, Windows PE, macOS Mach-O, or other architectures. QEMU runs on x86_64 hosts with TCG on Windows, KVM on Linux when `/dev/kvm` exists, and HVF on macOS when QEMU is installed.
 {{else}}No lab is installed. Run `opal lab install` to fetch the QEMU backend and enable the `run-script` and `run-binary` recipes.{{end}}
 
+## Local antivirus bridge
+
+`opal av scan --case <case-id>` asks the host's antivirus to scan the case sample copy. On Windows it uses `MpCmdRun.exe -Scan -ScanType 3 -File <sample> -DisableRemediation`; on Linux/macOS it uses `clamscan` when installed. The sample leaves the lab for this scan. Results are written to `av.json` and shown in the report. A clean AV result is one weak signal, not proof of safety; a detection is not proof of malicious intent.
+
 ## Limits
 
 - Static patterns can be evaded by obfuscation, encryption, packing, or native code.

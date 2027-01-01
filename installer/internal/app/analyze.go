@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/getopal/opal/installer/internal/analyze"
+	"github.com/getopal/opal/installer/internal/av"
 	"github.com/getopal/opal/installer/internal/demoassets"
 	"github.com/getopal/opal/installer/internal/lab"
 	"github.com/getopal/opal/installer/internal/report"
@@ -388,9 +389,14 @@ func analyzeCase(h store.Home, c store.Case) (analysisResult, report.Report, err
 	if err != nil {
 		return analysisResult{}, report.Report{}, err
 	}
+	avResults, err := loadAV(caseDir)
+	if err != nil {
+		return analysisResult{}, report.Report{}, err
+	}
 	rep := report.Build(report.Input{
 		Case:        c,
 		Analysis:    analysis,
+		AV:          avResults,
 		LabRuns:     runs,
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 	})
@@ -466,4 +472,16 @@ func loadLabRuns(caseDir string) ([]lab.Run, error) {
 
 func saveLabRuns(caseDir string, runs []lab.Run) error {
 	return store.WriteJSON(filepath.Join(caseDir, "lab.json"), runs)
+}
+
+func loadAV(caseDir string) ([]av.Result, error) {
+	path := filepath.Join(caseDir, "av.json")
+	if !fileExists(path) {
+		return nil, nil
+	}
+	var results []av.Result
+	if err := store.ReadJSON(path, &results); err != nil {
+		return nil, err
+	}
+	return results, nil
 }

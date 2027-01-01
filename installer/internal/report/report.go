@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/getopal/opal/installer/internal/analyze"
+	"github.com/getopal/opal/installer/internal/av"
 	"github.com/getopal/opal/installer/internal/lab"
 	"github.com/getopal/opal/installer/internal/store"
 )
@@ -28,12 +29,14 @@ type Report struct {
 	GeneratedAt string           `json:"generated_at"`
 	Assessment  Assessment       `json:"assessment"`
 	Analysis    analyze.Analysis `json:"analysis"`
+	AV          []av.Result      `json:"av,omitempty"`
 	LabRuns     []lab.Run        `json:"lab_runs,omitempty"`
 }
 
 type Input struct {
 	Case        store.Case
 	Analysis    analyze.Analysis
+	AV          []av.Result
 	LabRuns     []lab.Run
 	GeneratedAt string
 }
@@ -43,6 +46,7 @@ func Build(in Input) Report {
 		Case:        in.Case,
 		GeneratedAt: in.GeneratedAt,
 		Analysis:    in.Analysis,
+		AV:          in.AV,
 		LabRuns:     in.LabRuns,
 	}
 	var high, medium, low, info int
@@ -104,6 +108,14 @@ func Build(in Input) Report {
 			"Network contacts, dropped files, and persistence changes during execution.",
 			"Signer identity, reputation, and distribution history.",
 		}
+	}
+	for _, result := range in.AV {
+		text := fmt.Sprintf("Local antivirus (%s): %s", result.Engine, result.Verdict)
+		if result.Detection != "" {
+			text += " — " + result.Detection
+		}
+		text += ". AV is one signal, not a verdict."
+		r.Assessment.Coverage = append(r.Assessment.Coverage, text)
 	}
 	if len(in.LabRuns) == 0 {
 		r.Assessment.Coverage = append(r.Assessment.Coverage, "No isolation lab was used; the target was not executed.")
@@ -174,6 +186,18 @@ func (r Report) Markdown() string {
 			fmt.Fprintf(&b, "- `%s`\n", md(u))
 		}
 		b.WriteString("\n")
+	}
+
+	if len(r.AV) > 0 {
+		b.WriteString("## Local antivirus\n\n")
+		for _, result := range r.AV {
+			fmt.Fprintf(&b, "- **%s** — `%s` (exit %d, scanned %s)", result.Engine, result.Verdict, result.ExitCode, result.ScannedAt)
+			if result.Detection != "" {
+				fmt.Fprintf(&b, ": %s", md(result.Detection))
+			}
+			b.WriteString("\n")
+		}
+		b.WriteString("\nAV is one signal, not a verdict. It cannot prove a target is safe.\n\n")
 	}
 
 	if len(r.LabRuns) > 0 {

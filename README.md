@@ -8,7 +8,7 @@ This repository contains the installer, its README, and the installer source. Ev
 
 ## Status
 
-Version 1.1.0 includes the first real isolation lab:
+Version 1.2.0 includes the first real isolation lab and a host AV bridge:
 
 - Signed release bootstrap for Windows, Linux, and macOS.
 - One small `opal` binary with install, doctor, case, report, lab, sync, and agent-skill setup.
@@ -18,6 +18,7 @@ Version 1.1.0 includes the first real isolation lab:
 - **QEMU lab**: a disposable x86_64 Linux guest with no host mounts. Two recipes, `run-script` and `run-binary` (x86_64 Linux ELF64), execute a single target and capture stdout, stderr, file changes, network requests, and exit status.
 - **In-guest fake internet**: every DNS name resolves to loopback, HTTP requests are logged and answered with a fixed body, and HTTPS ClientHello SNI is logged. QEMU user networking is restricted; direct-IP egress fails and is not emulated.
 - **Isolation canary** checked during install. It verifies boot, host-canary invisibility, blocked host read, working fake DNS/HTTP with logs, blocked direct egress, guest-local writes, and clean exit.
+- **Local AV bridge**: `opal av scan --case <id>` asks Windows Defender (or host ClamAV) to scan the case sample copy, records the result in `av.json`, and shows it in the report as one signal, not a verdict.
 - Shareable HTML and Markdown reports, custom playbook/overlay merging, and a synthetic demo.
 
 Not implemented yet:
@@ -25,7 +26,6 @@ Not implemented yet:
 - Windows, macOS, Android, or full-distro guest labs.
 - TLS decryption, arbitrary TCP/UDP service emulation, or packet capture beyond DNS/HTTP/SNI events.
 - Recipes for Windows/macOS binaries, packages, documents, installers, or GUI apps.
-- Local antivirus bridge.
 - External tool-pack installation and custom recipes.
 
 ## Install
@@ -86,6 +86,7 @@ opal lab canary
 opal lab install
 opal lab run --case <case-id> --recipe run-script --json
 opal lab run --case <case-id> --recipe run-binary --json
+opal av scan --case <case-id> [--json]
 opal lab remove
 opal demo
 opal doctor
@@ -143,6 +144,17 @@ Fake internet:
 `opal lab remove` deletes the lab files and returns to static-only mode. `opal uninstall --purge` removes everything under the Opal home.
 
 On Windows the backend uses TCG software emulation for now because WHPX is not enabled automatically. On Linux it uses KVM when `/dev/kvm` exists; on macOS it uses HVF when `qemu-system-x86_64` is installed.
+
+### Local AV bridge
+
+```text
+opal av scan --case <case-id> [--json]
+```
+
+- Windows: runs `MpCmdRun.exe -Scan -ScanType 3 -File <sample> -DisableRemediation` with the sample copy.
+- Linux/macOS: runs `clamscan --no-summary <sample>` when ClamAV is installed.
+- The sample copy leaves the lab for this scan; this is explicit in the command output and audit log.
+- Results are stored in `av.json` and rendered in the report. AV is one weak signal, not a verdict.
 
 ## What static analysis checks
 
@@ -274,8 +286,8 @@ Then sign:
 ```sh
 ../dist/opal-release manifest \
   -key ../dist/keys/private.pem \
-  -base-url https://github.com/KittyHitty/opal/releases/download/v1.1.0 \
-  -version 1.1.0 \
+  -base-url https://github.com/KittyHitty/opal/releases/download/v1.2.0 \
+  -version 1.2.0 \
   -artifacts ../dist/release \
   -out ../dist/release
 ```

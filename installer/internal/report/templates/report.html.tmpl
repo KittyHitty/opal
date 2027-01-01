@@ -101,6 +101,16 @@ footer { color:var(--muted); font-size:12px; text-align:center; margin-top:24px;
 </section>
 {{end}}
 
+{{if .AV}}
+<section>
+  <h2>Local antivirus</h2>
+  <ul>
+    {{range .AV}}<li><strong>{{.Engine}}</strong> — <span class="badge {{if eq .Verdict "threat"}}high{{end}}">{{.Verdict}}</span> <span class="note">exit {{.ExitCode}} · scanned {{.ScannedAt}}</span>{{if .Detection}}<br><code>{{.Detection}}</code>{{end}}</li>{{end}}
+  </ul>
+  <p class="note">AV is one signal, not a verdict. A clean scan does not prove the target is safe.</p>
+</section>
+{{end}}
+
 {{if .LabRuns}}
 <section>
   <h2>Lab runs</h2>

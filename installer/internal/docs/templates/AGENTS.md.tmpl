@@ -34,6 +34,7 @@ Agent integrations: {{range $i, $a := .Agents}}{{if $i}}, {{end}}`{{$a}}`{{end}}
 - `opal case analyze <case-id> --json` — analyze an existing case
 - `opal case show <case-id> --json` — read the latest report
 - `opal case list --json` — list local cases
+- `opal av scan --case <case-id> [--json]` — ask the host antivirus to scan the case sample (the sample leaves the lab for this scan; AV is one signal, not a verdict)
 {{if .Labs}}- `opal lab run --case <case-id> --recipe run-script --json` — run one shell script in the QEMU guest and attach its telemetry
 - `opal lab run --case <case-id> --recipe run-binary --json` — run one x86_64 Linux ELF binary in the QEMU guest
 - `opal lab canary` — verify guest isolation
