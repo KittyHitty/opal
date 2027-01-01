@@ -15,14 +15,15 @@ Version 1.0.0 includes the first real isolation lab:
 - Generated `AGENTS.md`, `INSTRUCTIONS.md`, `GUIDE.md`, `policy.json`, and an Agent Skills-compliant `SKILL.md`.
 - Agent adapters for OpenCode, Claude Code, and Codex.
 - Static analyzers for source patterns, manifests, archives, PDFs, PE imports, ELF imports, prompt injection, and endpoints.
-- **QEMU lab**: a disposable x86_64 Linux guest with no host mounts and no network device. One recipe, `run-script`, executes a single shell script and captures stdout, stderr, file changes, and exit status.
-- **Isolation canary** checked during install. It verifies boot, host-canary invisibility, blocked host read, absent network interface, guest-local writes, and clean exit.
+- **QEMU lab**: a disposable x86_64 Linux guest with no host mounts. One recipe, `run-script`, executes a single shell script and captures stdout, stderr, file changes, network requests, and exit status.
+- **In-guest fake internet**: every DNS name resolves to loopback, HTTP requests are logged and answered with a fixed body, and HTTPS ClientHello SNI is logged. QEMU user networking is restricted; direct-IP egress fails and is not emulated.
+- **Isolation canary** checked during install. It verifies boot, host-canary invisibility, blocked host read, working fake DNS/HTTP with logs, blocked direct egress, guest-local writes, and clean exit.
 - Shareable HTML and Markdown reports, custom playbook/overlay merging, and a synthetic demo.
 
 Not implemented yet:
 
 - Windows, macOS, Android, or full-distro guest labs.
-- A fake-internet gateway or network capture. The current guest has no network device, so outbound attempts simply fail.
+- TLS decryption, arbitrary TCP/UDP service emulation, or packet capture beyond DNS/HTTP/SNI events.
 - Recipes for native binaries, packages, documents, installers, or GUI apps.
 - Local antivirus bridge.
 - External tool-pack installation and custom recipes.
@@ -109,7 +110,7 @@ opal tool list
 
 ### QEMU lab
 
-The lab runs a fresh x86_64 Linux guest for each experiment. The initramfs contains only the guest observer, busybox, and the recipe script. QEMU is started with `-nic none`, `-no-reboot`, and no disk or shared-folder devices. The guest writes structured JSON lines to the serial console; the host reads them once the guest exits.
+The lab runs a fresh x86_64 Linux guest for each experiment. The initramfs contains only the guest observer, busybox, and the recipe script. QEMU is started with restricted user networking (`restrict=on`), `-no-reboot`, and no disk or shared-folder devices. The guest writes structured JSON lines to the serial console; the host reads them once the guest exits.
 
 The only recipe is `run-script`:
 
@@ -117,15 +118,23 @@ The only recipe is `run-script`:
 - Runs under `/bin/sh` (busybox), with a fake environment and cwd `/work`.
 - Captures stdout, stderr, file creation/modification/deletion in `/work`, `/home/user`, and `/tmp`, and exit code.
 - QEMU timeout is 60 seconds; the in-guest recipe timeout is 25 seconds.
-- No host filesystem is mounted and there is no network device. Outbound requests fail rather than reaching a sinkhole.
+- No host filesystem is mounted.
 
-`opal lab canary` runs six checks in a disposable guest:
+Fake internet:
+
+- `/etc/resolv.conf` points at an in-guest DNS listener. Every name resolves to `127.0.0.1` and each query is logged (`network-dns`).
+- An in-guest HTTP listener answers all requests with `Opal fake internet` and logs method and host/path (`network-http`).
+- An in-guest TLS listener captures the ClientHello SNI and logs it (`network-https`), then closes the connection. TLS payloads are not decrypted.
+- QEMU user networking is restricted. Packets to real IPs fail; they are not captured or answered. The guest currently has no working NIC driver in the minimal kernel, so the fake internet is loopback-only.
+
+`opal lab canary` runs seven checks in a disposable guest:
 
 ```text
 [ok] guest booted
 [ok] host canary invisible
 [ok] host canary read blocked
-[ok] network device absent
+[ok] fake internet works
+[ok] real egress blocked
 [ok] guest writes stay in guest
 [ok] clean exit
 ```
@@ -193,7 +202,7 @@ opal demo
 
 With no lab installed, the demo analyzes an embedded synthetic npm package (`calculator`) and runs its `postinstall.js` against decoy files under Node's permission model with network and child-process wrappers. That run is labeled `node-rehearsal` and is not an isolation boundary.
 
-With the QEMU lab installed, the demo also runs an embedded guest script in a disposable Linux guest. The report then contains two clearly labeled runs: `node-rehearsal` and `qemu`.
+With the QEMU lab installed, the demo also runs an embedded guest script in a disposable Linux guest. The script writes a file, requests `http://updates.calculator.invalid/install.sh`, and attempts a direct-IP request. The report includes the fake DNS and HTTP events, the file diff, and two clearly labeled runs: `node-rehearsal` and `qemu`.
 
 ## Repository layout
 

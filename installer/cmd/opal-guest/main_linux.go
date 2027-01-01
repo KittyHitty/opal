@@ -5,12 +5,22 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
+	"math/big"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,6 +69,8 @@ func main() {
 		"cpus":    runtime.NumCPU(),
 	})
 	setupApplets()
+	setupNetwork()
+	startFakeNetwork()
 
 	before := snapshot()
 	emit("recipe_start", nil)
@@ -118,7 +130,7 @@ func finish() {
 }
 
 func setupSystem() {
-	for _, d := range []string{"/dev", "/proc", "/sys", "/tmp", "/work", "/home/user"} {
+	for _, d := range []string{"/dev", "/proc", "/sys", "/tmp", "/work", "/home/user", "/etc"} {
 		_ = os.MkdirAll(d, 0o755)
 	}
 	_ = os.Chmod("/tmp", 0o777)
@@ -141,7 +153,7 @@ func setupApplets() {
 		"sh", "cat", "ls", "echo", "id", "uname", "wget", "nc", "touch", "rm",
 		"mkdir", "head", "grep", "sleep", "base64", "chmod", "cp", "mv", "date",
 		"env", "ps", "find", "sha256sum", "timeout", "true", "false", "whoami",
-		"hostname", "printf", "dd", "stat", "pwd", "readlink", "mktemp", "tee",
+		"hostname", "printf", "dd", "stat", "pwd", "readlink", "mktemp", "tee", "ip",
 	}
 	for _, name := range applets {
 		link := filepath.Join("/bin", name)
@@ -152,6 +164,158 @@ func setupApplets() {
 	}
 	_ = os.MkdirAll("/usr/bin", 0o755)
 	_ = os.MkdirAll("/usr/sbin", 0o755)
+}
+
+func setupNetwork() {
+	_ = os.MkdirAll("/etc", 0o755)
+	_ = os.WriteFile("/etc/resolv.conf", []byte("nameserver 127.0.0.1\n"), 0o644)
+	_ = os.WriteFile("/etc/hosts", []byte("127.0.0.1 localhost\n"), 0o644)
+	_ = os.WriteFile("/etc/nsswitch.conf", []byte("hosts: files dns\n"), 0o644)
+	for _, args := range [][]string{
+		{"ip", "link", "set", "lo", "up"},
+		{"ip", "link", "set", "eth0", "up"},
+		{"ip", "addr", "add", "10.0.2.15/24", "dev", "eth0"},
+		{"ip", "route", "add", "default", "via", "10.0.2.2"},
+	} {
+		_ = exec.Command("/bin/busybox", args...).Run()
+	}
+}
+
+func startFakeNetwork() {
+	startFakeDNS()
+	startFakeHTTP()
+	startFakeHTTPS()
+}
+
+func startFakeDNS() {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:53")
+	if err != nil {
+		return
+	}
+	go func() {
+		buf := make([]byte, 1024)
+		for {
+			n, addr, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			reply, name := dnsReply(append([]byte(nil), buf[:n]...))
+			if reply != nil {
+				emit("network_dns", map[string]any{"target": name})
+				_, _ = pc.WriteTo(reply, addr)
+			}
+		}
+	}()
+}
+
+func dnsReply(query []byte) ([]byte, string) {
+	if len(query) < 17 {
+		return nil, ""
+	}
+	off := 12
+	var labels []string
+	for off < len(query) {
+		l := int(query[off])
+		off++
+		if l == 0 {
+			break
+		}
+		if l > 63 || off+l > len(query) {
+			return nil, ""
+		}
+		labels = append(labels, string(query[off:off+l]))
+		off += l
+	}
+	if off+4 > len(query) {
+		return nil, ""
+	}
+	qtype := binary.BigEndian.Uint16(query[off : off+2])
+	qend := off + 4
+	name := strings.Join(labels, ".")
+	resp := make([]byte, 0, 128)
+	resp = append(resp, query[:2]...) // ID
+	flags := uint16(0x8180)
+	answers := uint16(0)
+	if qtype == 1 {
+		answers = 1
+	}
+	resp = append(resp, byte(flags>>8), byte(flags))
+	resp = append(resp, 0, 1) // QDCOUNT
+	resp = append(resp, byte(answers>>8), byte(answers), 0, 0, 0, 0)
+	resp = append(resp, query[12:qend]...)
+	if answers == 1 {
+		resp = append(resp, 0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1)
+	}
+	return resp, name
+}
+
+func startFakeHTTP() {
+	ln, err := net.Listen("tcp", "127.0.0.1:80")
+	if err != nil {
+		return
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := r.Host + r.URL.RequestURI()
+		emit("network_http", map[string]any{"method": r.Method, "target": target})
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, "Opal fake internet\n")
+	})
+	srv := &http.Server{Handler: handler}
+	go func() { _ = srv.Serve(ln) }()
+}
+
+func startFakeHTTPS() {
+	cert, err := selfSignedCert()
+	if err != nil {
+		return
+	}
+	cfg := &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			emit("network_https", map[string]any{"target": hello.ServerName})
+			return nil, nil
+		},
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:443", cfg)
+	if err != nil {
+		return
+	}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+				if tc, ok := c.(*tls.Conn); ok {
+					_ = tc.Handshake()
+				}
+			}(conn)
+		}
+	}()
+}
+
+func selfSignedCert() (tls.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "opal-fake-internet"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{"*"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
 }
 
 func kernelRelease() string {

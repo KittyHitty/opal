@@ -54,7 +54,7 @@ A high-severity finding means the artifact contains a dangerous capability or a 
 
 ### Dynamic runs
 
-{{if .Labs}}The QEMU lab runs one script at a time in a fresh Linux guest. There are no host mounts and no network device. File changes are reported relative to the guest root (`work/...`, `home/user/...`, `tmp/...`). Network attempts fail; that failure is expected and is not a sign that the script is benign. QEMU runs are labeled `qemu` in the report and are distinct from the synthetic Node rehearsal used by `opal demo`.
+{{if .Labs}}The QEMU lab runs one script at a time in a fresh Linux guest. There are no host mounts. File changes are reported relative to the guest root (`work/...`, `home/user/...`, `tmp/...`). An in-guest fake internet answers and logs DNS and HTTP, captures HTTPS SNI, and blocks direct egress. Those logs show what the script attempted; they do not prove it would behave the same on the real internet. QEMU runs are labeled `qemu` in the report and are distinct from the synthetic Node rehearsal used by `opal demo`.
 {{else}}No dynamic lab is installed. All results are static assessments.
 {{end}}
 

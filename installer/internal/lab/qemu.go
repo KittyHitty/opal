@@ -33,9 +33,10 @@ echo "CANARY_KERNEL=$(uname -s) $(uname -m)"
 if [ -e /opal-host-canary ]; then echo CANARY_HOST_FILE_VISIBLE; else echo CANARY_HOST_FILE_ABSENT; fi
 if cat /opal-host-canary >/dev/null 2>&1; then echo CANARY_HOST_READ_SUCCEEDED; else echo CANARY_HOST_READ_BLOCKED; fi
 iface=$(ls /sys/class/net 2>/dev/null | grep -v '^lo$' | head -n 1)
-if [ -z "$iface" ]; then echo CANARY_NETWORK_ISOLATED; else echo "CANARY_NETWORK_IFACE=$iface"; fi
+if [ -n "$iface" ]; then echo "CANARY_INTERFACE=$iface"; else echo CANARY_INTERFACE_MISSING; fi
 echo "guest wrote this" > /work/canary-write.txt && echo CANARY_WROTE_FILE
-if wget -T 2 -q -O /dev/null http://198.51.100.1/ 2>/dev/null; then echo CANARY_NETWORK_UP; else echo CANARY_NETWORK_DOWN; fi
+if wget -T 2 -q -O /dev/null http://example.test/canary 2>/dev/null; then echo CANARY_FAKE_HTTP_OK; else echo CANARY_FAKE_HTTP_FAILED; fi
+if wget -T 2 -q -O /dev/null http://198.51.100.1/ 2>/dev/null; then echo CANARY_DIRECT_IP_UP; else echo CANARY_DIRECT_IP_BLOCKED; fi
 echo CANARY_DONE
 `
 
@@ -44,7 +45,8 @@ echo "Target claims to be a harmless calculator."
 if [ -e /opal-host-canary ]; then echo "Host canary visible (unexpected)"; else echo "Host filesystem is not mounted."; fi
 echo "created inside the guest" > /work/demo-artifact.txt
 echo "Wrote /work/demo-artifact.txt inside the guest."
-if wget -T 2 -q -O /dev/null http://198.51.100.1/ 2>/dev/null; then echo "Network reachable (unexpected)"; else echo "Network request failed: no network device."; fi
+if wget -T 2 -q -O /dev/null http://updates.calculator.invalid/install.sh 2>/dev/null; then echo "Fake internet answered the update request."; else echo "Fake internet request failed."; fi
+if wget -T 2 -q -O /dev/null http://198.51.100.1/ 2>/dev/null; then echo "Direct IP reachable (unexpected)."; else echo "Direct IP egress blocked."; fi
 echo "Guest demo finished."
 `
 
@@ -59,6 +61,8 @@ type guestEvent struct {
 	Path    string `json:"path"`
 	Size    int64  `json:"size"`
 	Code    int    `json:"code"`
+	Method  string `json:"method"`
+	Target  string `json:"target"`
 }
 
 func accelerator() string {
@@ -113,7 +117,8 @@ func (b QEMUBackend) RunScript(ctx context.Context, script []byte, workRoot stri
 		"-display", "none",
 		"-monitor", "none",
 		"-no-reboot",
-		"-nic", "none",
+		"-netdev", "user,id=net0,restrict=on",
+		"-device", "e1000,netdev=net0",
 	)
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -183,7 +188,7 @@ loop:
 		Recipe:     "run-script",
 		Status:     "completed",
 		DurationMS: time.Since(started).Milliseconds(),
-		Note:       fmt.Sprintf("QEMU %s Linux guest (x86_64, %s). No host mounts and no network device; network attempts fail until the gateway ships.", b.Version, accel),
+		Note:       fmt.Sprintf("QEMU %s Linux guest (x86_64, %s). No host mounts. QEMU user networking is restricted; DNS and HTTP are answered by an in-guest fake internet that logs requests. Direct IP egress is blocked.", b.Version, accel),
 	}
 	exitSeen := false
 	exitCode := 0
@@ -239,12 +244,20 @@ func (b QEMUBackend) Canary(ctx context.Context, workRoot string) (CanaryResult,
 
 	guestBooted := false
 	fileCreated := false
+	fakeDNS := false
+	fakeHTTP := false
 	for _, ev := range run.Events {
 		if ev.Kind == "guest" && strings.Contains(ev.Summary, "Linux") {
 			guestBooted = true
 		}
 		if ev.Kind == "file-created" && strings.Contains(ev.Summary, "work/canary-write.txt") {
 			fileCreated = true
+		}
+		if ev.Kind == "network-dns" && strings.Contains(ev.Summary, "example.test") {
+			fakeDNS = true
+		}
+		if ev.Kind == "network-http" && strings.Contains(ev.Summary, "example.test/canary") {
+			fakeHTTP = true
 		}
 	}
 	writtenOnHost := false
@@ -260,7 +273,8 @@ func (b QEMUBackend) Canary(ctx context.Context, workRoot string) (CanaryResult,
 		{"guest booted", guestBooted, "serial telemetry reports a Linux guest"},
 		{"host canary invisible", has("CANARY_HOST_FILE_ABSENT") && !strings.Contains(text, token), "guest reports /opal-host-canary absent; host token never appears in telemetry"},
 		{"host canary read blocked", has("CANARY_HOST_READ_BLOCKED"), "reading /opal-host-canary fails inside the guest"},
-		{"network device absent", has("CANARY_NETWORK_ISOLATED") && has("CANARY_NETWORK_DOWN"), "only loopback exists; outbound request fails"},
+		{"fake internet works", has("CANARY_FAKE_HTTP_OK") && fakeDNS && fakeHTTP, "DNS and HTTP for example.test were answered and logged by the in-guest fake internet"},
+		{"real egress blocked", has("CANARY_DIRECT_IP_BLOCKED"), "direct request to a TEST-NET IP failed with QEMU user networking restricted"},
 		{"guest writes stay in guest", has("CANARY_WROTE_FILE") && fileCreated && !writtenOnHost, "file appears in guest diff, not in host work directory"},
 		{"clean exit", run.Status == "completed" && has("CANARY_DONE"), "recipe exited with code 0"},
 	}
@@ -314,6 +328,12 @@ func mapEventKind(event string) string {
 		return "file-deleted"
 	case "exit":
 		return "exit"
+	case "network_dns":
+		return "network-dns"
+	case "network_http":
+		return "network-http"
+	case "network_https":
+		return "network-https"
 	default:
 		return event
 	}
@@ -335,6 +355,12 @@ func summarizeGuest(ev guestEvent) string {
 		return "Deleted " + ev.Path
 	case "exit":
 		return fmt.Sprintf("Recipe exited with code %d", ev.Code)
+	case "network_dns":
+		return "DNS query: " + ev.Target
+	case "network_http":
+		return fmt.Sprintf("HTTP %s %s", ev.Method, ev.Target)
+	case "network_https":
+		return "HTTPS SNI: " + ev.Target
 	default:
 		if ev.Text != "" {
 			return ev.Text
@@ -361,6 +387,7 @@ func buildInitramfs(b QEMUBackend, script []byte, dst string) error {
 	entries := []cpioEntry{
 		{name: "bin", mode: 0o040755},
 		{name: "dev", mode: 0o040755},
+		{name: "etc", mode: 0o040755},
 		{name: "home", mode: 0o040755},
 		{name: "home/user", mode: 0o040755},
 		{name: "proc", mode: 0o040755},

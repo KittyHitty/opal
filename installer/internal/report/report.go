@@ -113,7 +113,7 @@ func Build(in Input) Report {
 		case "node-rehearsal":
 			r.Assessment.Coverage = append(r.Assessment.Coverage, "A synthetic rehearsal fixture was executed under Node permission mode; this is not an isolation boundary for untrusted targets.")
 		case "qemu":
-			r.Assessment.Coverage = append(r.Assessment.Coverage, fmt.Sprintf("Lab run %s executed the target with recipe %s in a disposable QEMU Linux guest; there were no host mounts and no network device.", run.ID, run.Recipe))
+			r.Assessment.Coverage = append(r.Assessment.Coverage, fmt.Sprintf("Lab run %s executed the target with recipe %s in a disposable QEMU Linux guest; there were no host mounts. Fake DNS/HTTP traffic was logged and direct egress was blocked.", run.ID, run.Recipe))
 		default:
 			r.Assessment.Coverage = append(r.Assessment.Coverage, fmt.Sprintf("Lab run %s used provider %s (recipe %s).", run.ID, run.Provider, run.Recipe))
 		}

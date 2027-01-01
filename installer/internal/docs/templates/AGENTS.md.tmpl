@@ -21,7 +21,7 @@ Static analyzers:
 {{range .Tools}}- `{{.Name}}`: {{.Description}}
 {{end}}
 Isolation labs:
-{{if .Labs}}{{range .Labs}}- `{{.}}`: disposable QEMU Linux guest with no host mounts and no network device. Only the `run-script` recipe is enabled.
+{{if .Labs}}{{range .Labs}}- `{{.}}`: disposable QEMU Linux guest with no host mounts. In-guest fake DNS/HTTP/HTTPS logs network attempts; direct egress is blocked. Only the `run-script` recipe is enabled.
 {{end}}{{else}}- None. Arbitrary targets are not executed. Static analysis only.
 {{end}}
 Agent integrations: {{range $i, $a := .Agents}}{{if $i}}, {{end}}`{{$a}}`{{end}}{{if not .Agents}}none{{end}}
