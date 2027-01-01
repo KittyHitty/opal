@@ -273,7 +273,7 @@ Then sign:
 ```sh
 ../dist/opal-release manifest \
   -key ../dist/keys/private.pem \
-  -base-url https://github.com/<org>/<repo>/releases/download/v1.0.0 \
+  -base-url https://github.com/KittyHitty/opal/releases/download/v1.0.0 \
   -version 1.0.0 \
   -artifacts ../dist/release \
   -out ../dist/release

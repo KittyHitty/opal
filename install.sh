@@ -9,7 +9,7 @@ else
   if [ -f "$script_dir/dist/release/manifest.json" ]; then
     RELEASE_BASE="$script_dir/dist/release"
   else
-    RELEASE_BASE="https://github.com/getopal/opal/releases/latest/download"
+    RELEASE_BASE="https://github.com/KittyHitty/opal/releases/latest/download"
   fi
 fi
 INSTALL_DIR="${OPAL_INSTALL_DIR:-$HOME/.local/bin}"

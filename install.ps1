@@ -10,7 +10,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$DefaultReleaseBase = 'https://github.com/getopal/opal/releases/latest/download'
+$DefaultReleaseBase = 'https://github.com/KittyHitty/opal/releases/latest/download'
 $PublicKeyXml = @'
 <?xml version="1.0" encoding="UTF-8"?>
 <RSAKeyValue>
