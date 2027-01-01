@@ -269,16 +269,42 @@ func (a *app) demo(args []string) int {
 		return a.fail(err)
 	}
 	caseDir := h.CaseDir(c.ID)
-	workRoot := filepath.Join(h.Root, "cache", "rehearsal-"+c.ID)
-	_ = os.RemoveAll(workRoot)
+	var runs []lab.Run
+
+	nodeRoot := filepath.Join(h.Root, "cache", "rehearsal-"+c.ID)
+	_ = os.RemoveAll(nodeRoot)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	run, runErr := lab.RunRehearsal(ctx, h.SamplePath(c), "postinstall.js", workRoot)
+	run, runErr := lab.RunRehearsal(ctx, h.SamplePath(c), "postinstall.js", nodeRoot)
 	cancel()
-	_ = os.RemoveAll(workRoot)
+	_ = os.RemoveAll(nodeRoot)
 	if runErr != nil {
-		fmt.Fprintf(a.errOut, "demo: rehearsal skipped: %v\n", runErr)
-	} else if err := saveLabRuns(caseDir, []lab.Run{run}); err != nil {
-		return a.fail(err)
+		fmt.Fprintf(a.errOut, "demo: Node rehearsal skipped: %v\n", runErr)
+	} else {
+		runs = append(runs, run)
+	}
+
+	if lock, lockErr := h.LoadLock(); lockErr == nil && contains(lock.Labs, "qemu") {
+		if b, labErr := lab.LoadQEMU(h.Root); labErr == nil {
+			qemuRoot, tmpErr := os.MkdirTemp(filepath.Join(h.Root, "cache"), "demo-qemu-*")
+			if tmpErr != nil {
+				return a.fail(tmpErr)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			qrun, qerr := b.RunScript(ctx, []byte(lab.DemoGuestScript), qemuRoot, 60*time.Second)
+			cancel()
+			_ = os.RemoveAll(qemuRoot)
+			if qerr != nil {
+				fmt.Fprintf(a.errOut, "demo: QEMU run skipped: %v\n", qerr)
+			} else {
+				qrun.ID = fmt.Sprintf("r%d", len(runs)+1)
+				runs = append(runs, qrun)
+			}
+		}
+	}
+	if len(runs) > 0 {
+		if err := saveLabRuns(caseDir, runs); err != nil {
+			return a.fail(err)
+		}
 	}
 	result, rep, err := analyzeCase(h, c)
 	if err != nil {

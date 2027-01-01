@@ -27,7 +27,7 @@ func TestInstallAnalyzeAndDemo(t *testing.T) {
 	t.Setenv("OPAL_HOME", home)
 	t.Setenv("OPAL_USER_HOME", user)
 
-	code, out, errOut := run(t, "install", "--yes", "--agents", "opencode,claude")
+	code, out, errOut := run(t, "install", "--yes", "--static-only", "--agents", "opencode,claude")
 	if code != 0 {
 		t.Fatalf("install failed (%d): %s%s", code, out, errOut)
 	}

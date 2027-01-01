@@ -4,36 +4,32 @@ Don't trust what it says. Watch what it does.
 
 Opal is a local analysis toolkit for AI agents. Point it at a suspicious file, package, repository, or agent component. It copies the target into a case vault, checks it for hidden or overreaching behavior, and writes a cited report instead of an opinion.
 
-This repository contains the installer, its README, and the installer source. Everything Opal generates lives under `~/.opal`. There are no labs, tool images, or generated docs in git.
+This repository contains the installer, its README, and the installer source. Everything Opal generates lives under `~/.opal`. There are no lab images or generated docs in git.
 
 ## Status
 
-Version 1.0.0 is the static-analysis core.
-
-Implemented in this build:
+Version 1.0.0 includes the first real isolation lab:
 
 - Signed release bootstrap for Windows, Linux, and macOS.
-- One small `opal` binary with install, doctor, case, report, sync, and agent-skill setup.
+- One small `opal` binary with install, doctor, case, report, lab, sync, and agent-skill setup.
 - Generated `AGENTS.md`, `INSTRUCTIONS.md`, `GUIDE.md`, `policy.json`, and an Agent Skills-compliant `SKILL.md`.
 - Agent adapters for OpenCode, Claude Code, and Codex.
 - Static analyzers for source patterns, manifests, archives, PDFs, PE imports, ELF imports, prompt injection, and endpoints.
-- Vaulted cases, JSON and Markdown reports, a shareable HTML report, and custom playbook/overlay merging.
-- A synthetic `opal demo` with a labeled Node rehearsal run.
+- **QEMU lab**: a disposable x86_64 Linux guest with no host mounts and no network device. One recipe, `run-script`, executes a single shell script and captures stdout, stderr, file changes, and exit status.
+- **Isolation canary** checked during install. It verifies boot, host-canary invisibility, blocked host read, absent network interface, guest-local writes, and clean exit.
+- Shareable HTML and Markdown reports, custom playbook/overlay merging, and a synthetic demo.
 
-Not implemented in this build:
+Not implemented yet:
 
-- Isolation labs. Arbitrary targets are never executed. The generated docs and reports say so.
-- A Windows, macOS, or Linux guest VM, fake-network gateway, or native-app recipes.
+- Windows, macOS, Android, or full-distro guest labs.
+- A fake-internet gateway or network capture. The current guest has no network device, so outbound attempts simply fail.
+- Recipes for native binaries, packages, documents, installers, or GUI apps.
 - Local antivirus bridge.
-- Installation of external tool packs or custom recipes.
-
-The build is structured so a lab provider can be added without changing the case, policy, or report formats. Until one ships, treat Opal as a static triage tool.
+- External tool-pack installation and custom recipes.
 
 ## Install
 
-The bootstraps pin a development public key and default to `https://github.com/getopal/opal/releases/latest/download`. Replace both with your own release location and key before publishing.
-
-Download and inspect the script before running it.
+Run from the repository root. If `dist/release/manifest.json` exists locally, the bootstrap uses it; otherwise it downloads from the release URL in the script. Inspection before execution is encouraged.
 
 Windows PowerShell:
 
@@ -47,28 +43,35 @@ Linux and macOS:
 sh install.sh
 ```
 
-The bootstrap verifies `manifest.json` with RSA-PKCS1-SHA256, verifies the artifact checksum, extracts `opal`, and runs `opal install`. It needs no Node, Python, Java, Docker, or admin rights.
+What the bootstrap does:
 
-Useful flags:
+1. Verifies `manifest.json` with RSA-PKCS1-SHA256 using the embedded public key.
+2. Downloads the platform archive and verifies its SHA-256.
+3. Extracts `opal` and `opal-guest-linux-amd64` (the Linux guest observer).
+4. Runs `opal install`.
+
+`opal install` then:
+
+1. Installs the static analyzers, generated docs, and agent adapters.
+2. Fetches the QEMU lab when needed: QEMU 11.2.0 for Windows (about 190 MB, official installer extracted into `~/.opal/labs/qemu` without admin), Alpine `vmlinuz-virt`, busybox, and builds a per-run initramfs.
+3. Runs the isolation canary and enables `run-script` only if every check passes.
+4. Falls back to static-only if the lab cannot be prepared.
+
+Every download is pinned by SHA-256 or SHA-512 in the source. The Windows path uses `__COMPAT_LAYER=RunAsInvoker` and extracts QEMU into the Opal home directory; it does not require elevation or change system PATH entries for QEMU. Linux and macOS use `qemu-system-x86_64` from `PATH`.
+
+Flags:
 
 ```text
 opal install --yes
 opal install --agents opencode,claude,codex
-opal install --static-only
+opal install --static-only     # skip the lab
+opal install --no-lab          # skip the lab
 ```
 
-The default is static-only in this build. `--yes` skips the confirmation prompt.
-
-To test a local release without publishing anything:
+Local release usage:
 
 ```powershell
-# Windows
-.\install.ps1 -ReleaseBase .\release -InstallDir .\bin -NoPath -Yes
-```
-
-```sh
-# Linux and macOS
-OPAL_RELEASE_BASE=./release OPAL_INSTALL_DIR=./bin sh install.sh --yes
+.\install.ps1 -ReleaseBase .\dist\release -InstallDir .\bin -NoPath -Yes
 ```
 
 ## Use
@@ -77,6 +80,11 @@ OPAL_RELEASE_BASE=./release OPAL_INSTALL_DIR=./bin sh install.sh --yes
 opal analyze ./suspicious-package --json
 opal case list
 opal case show <case-id>
+opal lab status
+opal lab canary
+opal lab install
+opal lab run --case <case-id> --recipe run-script --json
+opal lab remove
 opal demo
 opal doctor
 opal status
@@ -85,7 +93,7 @@ opal sync
 opal tool list
 ```
 
-`opal analyze` opens a case, unpacks an archive if needed, runs the static analyzers, and writes:
+`opal analyze` opens a case, unpacks an archive if needed, runs static analyzers, and writes:
 
 ```text
 ~/.opal/cases/<case-id>/
@@ -96,17 +104,37 @@ opal tool list
   report.md       readable report with evidence
   report.html     shareable report
   report.json     structured report
-  lab.json        lab or rehearsal run, when present
+  lab.json        lab runs, when present
 ```
 
-Outcomes are deliberately narrow:
+### QEMU lab
 
-- `Observed capability gap` — at least one high-severity indicator was found.
-- `Indicators found` — only medium- or low-severity indicators were found.
-- `No gap observed within static coverage` — no rules matched. This is not a verdict that the target is safe.
-- `Inconclusive` — no files could be inspected.
+The lab runs a fresh x86_64 Linux guest for each experiment. The initramfs contains only the guest observer, busybox, and the recipe script. QEMU is started with `-nic none`, `-no-reboot`, and no disk or shared-folder devices. The guest writes structured JSON lines to the serial console; the host reads them once the guest exits.
 
-## What gets checked
+The only recipe is `run-script`:
+
+- Target must be a single `.sh` file or a script with a shell shebang, at most 256 KB.
+- Runs under `/bin/sh` (busybox), with a fake environment and cwd `/work`.
+- Captures stdout, stderr, file creation/modification/deletion in `/work`, `/home/user`, and `/tmp`, and exit code.
+- QEMU timeout is 60 seconds; the in-guest recipe timeout is 25 seconds.
+- No host filesystem is mounted and there is no network device. Outbound requests fail rather than reaching a sinkhole.
+
+`opal lab canary` runs six checks in a disposable guest:
+
+```text
+[ok] guest booted
+[ok] host canary invisible
+[ok] host canary read blocked
+[ok] network device absent
+[ok] guest writes stay in guest
+[ok] clean exit
+```
+
+`opal lab remove` deletes the lab files and returns to static-only mode. `opal uninstall --purge` removes everything under the Opal home.
+
+On Windows the backend uses TCG software emulation for now because WHPX is not enabled automatically. On Linux it uses KVM when `/dev/kvm` exists; on macOS it uses HVF when `qemu-system-x86_64` is installed.
+
+## What static analysis checks
 
 | Analyzer | What it looks for |
 |---|---|
@@ -120,13 +148,13 @@ Outcomes are deliberately narrow:
 | `binary-imports` | PE and ELF imported APIs for networking, process execution, persistence, injection, and tracing. |
 | `pdf-indicators` | PDF JavaScript, automatic actions, launch/embedded content, and external actions. |
 
-Patterns are indicators, not proof. A high-severity finding means the artifact contains a capability worth explaining, not that it was observed doing harm. The full limits are in the generated `GUIDE.md`.
+Patterns are indicators, not proof. Outcomes are `Observed capability gap`, `Indicators found`, `No gap observed within static coverage`, or `Inconclusive`. The capability gap is derived from finding severities, not from a model.
 
 ## Agent integration
 
 `opal install` detects OpenCode, Claude Code, and Codex by binary or config directory, or accepts `--agents`.
 
-The generated `SKILL.md` follows the open [Agent Skills specification](https://agentskills.io/specification): `name` matches the folder, the description says what it does and when to use it, and the body stays short. The skill locates its long-form docs through `opal context --json` instead of hard-coding home-directory paths.
+The generated `SKILL.md` follows the open [Agent Skills specification](https://agentskills.io/specification): `name` matches the folder, the description says what it does and when to use it, and the body stays short. Agent-specific long-form docs are located through `opal context --json`.
 
 Default adapter paths:
 
@@ -138,13 +166,13 @@ Default adapter paths:
 
 Generated docs live under `~/.opal`:
 
-- `AGENTS.md` — the contract: rules, installed capabilities, commands, workflow.
+- `AGENTS.md` — contract: rules, installed capabilities, commands, workflow.
 - `INSTRUCTIONS.md` — operating procedure, evidence standard, report shape.
-- `GUIDE.md` — paths, analyzers, outcomes, archive limits, custom notes.
+- `GUIDE.md` — paths, analyzers, lab details, limits, custom notes.
 - `policy.json` — machine-readable capability and permission record.
 - `lock.json` — installed version, tools, labs, and agents.
 
-The skill only uses commands that exist in the binary. The prompt is not the security boundary: for arbitrary targets this build does not execute anything at all.
+The generated docs change with installed capabilities. Without the QEMU lab they say static-only; with it they expose `opal lab run --recipe run-script` and the six canary checks.
 
 ## Customization
 
@@ -155,13 +183,7 @@ Add Markdown files to extend the generated docs:
 ~/.opal/custom/overlays/    # appended to GUIDE.md under "Local notes"
 ```
 
-Then run:
-
-```text
-opal sync
-```
-
-`AGENTS.md`, `policy.json`, and the generated sections are rewritten. Custom files and cases are kept. `opal uninstall` removes generated files and adapters; add `--purge` to remove cases and custom files too.
+Then run `opal sync`. Generated sections, policy, and adapters are rewritten; custom files and cases are kept. `AGENTS.md` remains policy-bound.
 
 ## Demo
 
@@ -169,11 +191,9 @@ opal sync
 opal demo
 ```
 
-`opal demo` writes an embedded synthetic npm package named `calculator`, analyzes it statically, and runs its `postinstall.js` against decoy files under Node's permission model with network and child-process wrappers.
+With no lab installed, the demo analyzes an embedded synthetic npm package (`calculator`) and runs its `postinstall.js` against decoy files under Node's permission model with network and child-process wrappers. That run is labeled `node-rehearsal` and is not an isolation boundary.
 
-The report labels that run `node-rehearsal`, lists its note, and records the blocked operations. It is a fixture for showing the report format and event timeline. It is not a sandbox for untrusted targets, and the code says so in the report, the docs, and the source.
-
-If Node is not installed, `opal demo` still runs static analysis and skips the rehearsal step.
+With the QEMU lab installed, the demo also runs an embedded guest script in a disposable Linux guest. The report then contains two clearly labeled runs: `node-rehearsal` and `qemu`.
 
 ## Repository layout
 
@@ -186,15 +206,16 @@ If Node is not installed, `opal demo` still runs static analysis and skips the r
 └─ installer/
    ├─ go.mod
    ├─ cmd/
-   │  ├─ opal/              # the single installer/runtime binary
-   │  └─ opal-release/      # keygen and manifest signer for releases
+   │  ├─ opal/              # installer/runtime binary
+   │  ├─ opal-guest/        # Linux guest observer (PID 1)
+   │  └─ opal-release/      # keygen and manifest signer
    └─ internal/
       ├─ agent/             # OpenCode, Claude Code, Codex skill paths
       ├─ analyze/           # static analyzers and archive unpacking
       ├─ app/               # CLI commands and workflow
       ├─ demoassets/        # embedded synthetic fixture
       ├─ docs/              # templates and Agent Skill validation
-      ├─ lab/               # rehearsal runner and future lab boundary
+      ├─ lab/               # Node rehearsal + QEMU lab and fetcher
       ├─ report/            # report builder, Markdown, HTML
       └─ store/             # home, lockfile, case vault
 ```
@@ -210,13 +231,13 @@ go vet ./...
 go build -o opal ./cmd/opal
 ```
 
-Cross-compile checks:
+Build the guest observer for the lab:
 
 ```sh
-GOOS=linux GOARCH=amd64 go build -o /tmp/opal-linux ./cmd/opal
-GOOS=darwin GOARCH=arm64 go build -o /tmp/opal-darwin ./cmd/opal
-GOOS=windows GOARCH=amd64 go build -o /tmp/opal.exe ./cmd/opal
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o opal-guest-linux-amd64 ./cmd/opal-guest
 ```
+
+For local testing without publishing a release, put `opal` (or `opal.exe`) and `opal-guest-linux-amd64` in the same directory, or set `OPAL_GUEST_BINARY`.
 
 ### Release
 
@@ -224,11 +245,21 @@ The bootstraps verify `manifest.json` against an RSA public key embedded in `ins
 
 ```sh
 cd installer
+mkdir -p ../dist
 go build -o ../dist/opal-release ./cmd/opal-release
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../dist/opal-guest-linux-amd64 ./cmd/opal-guest
 ../dist/opal-release keygen -out ../dist/keys
 ```
 
-Build `opal` for each target, put each binary in a `.tar.gz` named `opal_<version>_<os>_<arch>.tar.gz`, then sign:
+Build each platform target and include `opal-guest-linux-amd64` beside the platform binary in its archive:
+
+```text
+opal_<version>_<os>_<arch>.tar.gz
+  opal            (or opal.exe on Windows)
+  opal-guest-linux-amd64
+```
+
+Then sign:
 
 ```sh
 ../dist/opal-release manifest \
@@ -239,9 +270,18 @@ Build `opal` for each target, put each binary in a `.tar.gz` named `opal_<versio
   -out ../dist/release
 ```
 
-Upload the artifacts, `manifest.json`, and `manifest.sig` to the release. The manifest format is one artifact object per line so the POSIX bootstrap can parse it without `jq`; the signature covers the complete bytes.
+Upload the archives, `manifest.json`, and `manifest.sig` to the release. The manifest format is one artifact object per line so the POSIX bootstrap can parse it without `jq`; the signature covers the complete bytes.
 
 The checked-in public key is a development key. Its private half is not in the repository. Replace it before the first real release.
+
+### Lab assets and licenses
+
+- QEMU 11.2.0 for Windows: `qemu.weilnetz.de` installer, SHA-512 pinned, extracted to the Opal lab directory without elevation. QEMU is GPL-2.0.
+- Alpine Linux `vmlinuz-virt` (3.23 netboot): SHA-256 pinned.
+- BusyBox 1.35.0 static x86_64: SHA-256 pinned, GPL-2.0.
+- `opal-guest`: built from this repository.
+
+The Alpine kernel URL moves with point releases. If its checksum fails after an upstream update, update `KernelURL` and `KernelSHA256` in `installer/internal/lab/qemu_install.go` together.
 
 ## License
 

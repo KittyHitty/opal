@@ -86,18 +86,35 @@ func Build(in Input) Report {
 		"Static inspection of the vault copy only; the original target was never modified.",
 		"Source patterns, manifests, PDF markers, and PE/ELF imports are keyword or marker based and can be evaded by obfuscation, encryption, or packing.",
 	}
-	r.Assessment.Unknowns = []string{
-		"Runtime behavior on a real operating system.",
-		"Network contacts, dropped files, and persistence changes during execution.",
-		"Signer identity, reputation, and distribution history.",
+	hasQEMU := false
+	for _, run := range in.LabRuns {
+		if run.Provider == "qemu" {
+			hasQEMU = true
+		}
+	}
+	if hasQEMU {
+		r.Assessment.Unknowns = []string{
+			"Behavior outside the observed run-script execution in the Linux guest.",
+			"Network contacts and callbacks, because the guest has no network device.",
+			"Signer identity, reputation, and distribution history.",
+		}
+	} else {
+		r.Assessment.Unknowns = []string{
+			"Runtime behavior on a real operating system.",
+			"Network contacts, dropped files, and persistence changes during execution.",
+			"Signer identity, reputation, and distribution history.",
+		}
 	}
 	if len(in.LabRuns) == 0 {
 		r.Assessment.Coverage = append(r.Assessment.Coverage, "No isolation lab was used; the target was not executed.")
 	}
 	for _, run := range in.LabRuns {
-		if run.Provider == "node-rehearsal" {
+		switch run.Provider {
+		case "node-rehearsal":
 			r.Assessment.Coverage = append(r.Assessment.Coverage, "A synthetic rehearsal fixture was executed under Node permission mode; this is not an isolation boundary for untrusted targets.")
-		} else {
+		case "qemu":
+			r.Assessment.Coverage = append(r.Assessment.Coverage, fmt.Sprintf("Lab run %s executed the target with recipe %s in a disposable QEMU Linux guest; there were no host mounts and no network device.", run.ID, run.Recipe))
+		default:
 			r.Assessment.Coverage = append(r.Assessment.Coverage, fmt.Sprintf("Lab run %s used provider %s (recipe %s).", run.ID, run.Provider, run.Recipe))
 		}
 	}

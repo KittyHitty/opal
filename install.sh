@@ -2,7 +2,16 @@
 # Opal bootstrap for Linux and macOS. Downloads a signed release and runs `opal install`.
 set -eu
 
-RELEASE_BASE="${OPAL_RELEASE_BASE:-https://github.com/getopal/opal/releases/latest/download}"
+if [ -n "${OPAL_RELEASE_BASE:-}" ]; then
+  RELEASE_BASE="$OPAL_RELEASE_BASE"
+else
+  script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+  if [ -f "$script_dir/dist/release/manifest.json" ]; then
+    RELEASE_BASE="$script_dir/dist/release"
+  else
+    RELEASE_BASE="https://github.com/getopal/opal/releases/latest/download"
+  fi
+fi
 INSTALL_DIR="${OPAL_INSTALL_DIR:-$HOME/.local/bin}"
 
 PUBKEY_PEM='-----BEGIN PUBLIC KEY-----
@@ -92,7 +101,7 @@ sha="$(printf '%s\n' "$line" | sed -n 's/.*"sha256":"\([^"]*\)".*/\1/p')"
 
 version="$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$tmp/manifest.json")"
 printf 'Downloading Opal %s for %s/%s...\n' "${version:-unknown}" "$os" "$arch"
-fetch "$url" "$tmp/opal.tar.gz"
+fetch "$RELEASE_BASE/$(basename "$url")" "$tmp/opal.tar.gz"
 actual="$(sha256_file "$tmp/opal.tar.gz")"
 [ "$actual" = "$sha" ] || fail "artifact checksum mismatch"
 

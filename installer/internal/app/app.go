@@ -50,6 +50,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return a.demo(args[1:])
 	case "tool":
 		return a.toolCmd(args[1:])
+	case "lab":
+		return a.labCmd(args[1:])
 	default:
 		fmt.Fprintf(stderr, "opal: unknown command %q\n\n", args[0])
 		a.usage(stderr)
@@ -61,7 +63,9 @@ func (a *app) usage(w io.Writer) {
 	fmt.Fprint(w, `Opal analyzes files, packages, and repositories for hidden or overreaching behavior.
 
 Usage:
-  opal install [--yes] [--agents opencode,claude,codex] [--static-only]
+  opal install [--yes] [--agents opencode,claude,codex] [--no-lab] [--static-only]
+  opal lab status | install | canary | remove
+  opal lab run --case <case-id> --recipe run-script [--json]
   opal analyze <path> [--json]
   opal case open <path> [--json]
   opal case analyze <case-id> [--json]

@@ -39,6 +39,35 @@ func TestRenderAndValidateSkill(t *testing.T) {
 	}
 }
 
+func TestRenderWithQEMULab(t *testing.T) {
+	data := Data{
+		Version:     "1.0.0",
+		InstalledAt: "2027-01-01T00:00:00Z",
+		Mode:        "qemu",
+		Home:        "/tmp/opal",
+		Tools:       analyze.Tools(),
+		Labs:        []string{"qemu"},
+	}
+	out, err := Render(data, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateSkill(out["SKILL.md"]); err != nil {
+		t.Fatalf("skill with lab is invalid: %v", err)
+	}
+	for _, name := range []string{"AGENTS.md", "INSTRUCTIONS.md", "GUIDE.md", "SKILL.md"} {
+		if !strings.Contains(out[name], "run-script") {
+			t.Errorf("%s does not mention the run-script recipe with a lab installed", name)
+		}
+	}
+	if !strings.Contains(out["AGENTS.md"], "opal lab run --case <case-id> --recipe run-script") {
+		t.Error("AGENTS.md is missing the dynamic lab command")
+	}
+	if strings.Contains(out["AGENTS.md"], "Static analysis only") {
+		t.Error("AGENTS.md still claims static-only with a lab installed")
+	}
+}
+
 func TestValidateSkillRejectsUnknownName(t *testing.T) {
 	good := "---\nname: opal\ndescription: Test skill. Use when testing.\n---\n\n# Opal\n"
 	if err := ValidateSkill(good); err != nil {

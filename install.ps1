@@ -19,7 +19,11 @@ $PublicKeyXml = @'
 </RSAKeyValue>
 '@
 
-if ([string]::IsNullOrWhiteSpace($ReleaseBase)) { $ReleaseBase = $DefaultReleaseBase }
+if ([string]::IsNullOrWhiteSpace($ReleaseBase)) {
+  $localRelease = Join-Path $PSScriptRoot 'dist\release'
+  if (Test-Path (Join-Path $localRelease 'manifest.json')) { $ReleaseBase = $localRelease }
+  else { $ReleaseBase = $DefaultReleaseBase }
+}
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
   if ($env:LOCALAPPDATA) { $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\Opal' }
   else { $InstallDir = Join-Path $HOME '.local\bin' }

@@ -38,10 +38,11 @@ func (a *app) install(args []string) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(a.errOut)
 	yes := fs.Bool("yes", false, "skip the confirmation prompt")
-	staticOnly := fs.Bool("static-only", false, "install without any dynamic lab sections")
+	staticOnly := fs.Bool("static-only", false, "install static analysis only")
+	noLab := fs.Bool("no-lab", false, "skip installing the QEMU lab")
 	agentsSpec := fs.String("agents", "", "comma-separated agent adapters: opencode,claude,codex,all,none")
 	fs.Usage = func() {
-		fmt.Fprintln(a.errOut, "Usage: opal install [--yes] [--agents opencode,claude,codex] [--static-only]")
+		fmt.Fprintln(a.errOut, "Usage: opal install [--yes] [--agents opencode,claude,codex] [--no-lab] [--static-only]")
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -66,20 +67,24 @@ func (a *app) install(args []string) int {
 		return a.fail(err)
 	}
 
+	wantLab := !*staticOnly && !*noLab
 	mode := "static"
-	if *staticOnly {
+	if !wantLab {
 		mode = "static-only"
 	}
 	fmt.Fprintf(a.out, "Opal %s\n", store.Version)
 	fmt.Fprintf(a.out, "home: %s\n", h.Root)
-	fmt.Fprintf(a.out, "mode: %s\n", mode)
+	if wantLab {
+		fmt.Fprintln(a.out, "lab: QEMU Linux guest, run-script recipe, isolation canary (downloads about 205 MB on first setup)")
+	} else {
+		fmt.Fprintln(a.out, "lab: skipped; static analysis only")
+	}
 	fmt.Fprintf(a.out, "tools: %d built-in static analyzers\n", len(analyze.Tools()))
 	if len(agents) == 0 {
 		fmt.Fprintln(a.out, "agents: none detected (use --agents opencode,claude,codex,all)")
 	} else {
 		fmt.Fprintf(a.out, "agents: %s\n", strings.Join(agents, ", "))
 	}
-	fmt.Fprintln(a.out, "Download: none. This build installs static analysis only.")
 	if !*yes {
 		fmt.Fprint(a.out, "Proceed? [Y/n] ")
 		line, _ := bufio.NewReader(a.in).ReadString('\n')
@@ -104,11 +109,19 @@ func (a *app) install(args []string) int {
 	if err := h.SaveLock(lock); err != nil {
 		return a.fail(err)
 	}
+	if wantLab {
+		if err := a.provisionQEMU(h, &lock, userHome); err != nil {
+			fmt.Fprintf(a.errOut, "lab: QEMU lab not enabled: %v\n", err)
+			lock.Labs = []string{}
+			lock.Mode = "static-only"
+			_ = h.SaveLock(lock)
+		}
+	}
 	result, err := syncHome(h, lock, userHome)
 	if err != nil {
 		return a.fail(err)
 	}
-	h.AppendAudit("install", map[string]any{"version": store.Version, "mode": mode, "agents": agents})
+	h.AppendAudit("install", map[string]any{"version": store.Version, "mode": lock.Mode, "agents": agents})
 
 	fmt.Fprintln(a.out, "\nInstalled.")
 	fmt.Fprintf(a.out, "docs: %s, %s, %s\n", h.AgentDoc("AGENTS.md"), h.AgentDoc("INSTRUCTIONS.md"), h.AgentDoc("GUIDE.md"))
@@ -209,18 +222,23 @@ func policyFor(lock store.Lock) Policy {
 	if tools == nil {
 		tools = []string{}
 	}
+	commands := []string{
+		"analyze", "case open", "case analyze", "case list", "case show",
+		"context", "sync", "status", "doctor", "tool list", "demo",
+		"lab status", "lab install", "lab canary", "lab remove",
+	}
+	if len(labs) > 0 {
+		commands = append(commands, "lab run --recipe run-script")
+	}
 	return Policy{
 		Version:          1,
 		Mode:             lock.Mode,
-		DynamicExecution: false,
+		DynamicExecution: len(labs) > 0,
 		AllowedTools:     tools,
-		AllowedCommands: []string{
-			"analyze", "case open", "case analyze", "case list", "case show",
-			"context", "sync", "status", "doctor", "tool list", "demo",
-		},
-		Labs:          labs,
-		LocalAV:       false,
-		VaultCopyOnly: true,
+		AllowedCommands:  commands,
+		Labs:             labs,
+		LocalAV:          false,
+		VaultCopyOnly:    true,
 	}
 }
 
@@ -403,11 +421,19 @@ func (a *app) doctor(args []string) int {
 		ok := pathErr == nil && fileExists(path)
 		report(ok, "adapter:"+name, path)
 	}
-	fmt.Fprintf(a.out, "[--] %-24s %s\n", "isolation lab", "not installed in this build; static analysis only")
-	if lab.Available() {
-		fmt.Fprintf(a.out, "[ok] %-24s %s\n", "node", "present; `opal demo` can run the rehearsal fixture")
+	if contains(lock.Labs, "qemu") {
+		if b, labErr := lab.LoadQEMU(h.Root); labErr == nil {
+			report(true, "lab:qemu", "ready ("+b.Version+"); run-script recipe enabled")
+		} else {
+			report(false, "lab:qemu", labErr.Error())
+		}
 	} else {
-		fmt.Fprintf(a.out, "[--] %-24s %s\n", "node", "not found; `opal demo` will be static only")
+		fmt.Fprintf(a.out, "[--] %-24s %s\n", "isolation lab", "not installed; run `opal lab install`")
+	}
+	if lab.Available() {
+		fmt.Fprintf(a.out, "[ok] %-24s %s\n", "node", "present; `opal demo` can run the Node rehearsal fixture")
+	} else {
+		fmt.Fprintf(a.out, "[--] %-24s %s\n", "node", "not found; Node rehearsal step is skipped")
 	}
 	if issues > 0 {
 		fmt.Fprintf(a.out, "\n%d issue(s) found. Run `opal install` or `opal sync` to repair generated files.\n", issues)
@@ -469,4 +495,13 @@ func joinOrNone(items []string) string {
 		return "none"
 	}
 	return strings.Join(items, ", ")
+}
+
+func contains(items []string, want string) bool {
+	for _, item := range items {
+		if item == want {
+			return true
+		}
+	}
+	return false
 }
