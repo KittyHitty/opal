@@ -181,7 +181,7 @@ Generated docs live under `~/.opal`:
 - `policy.json` — machine-readable capability and permission record.
 - `lock.json` — installed version, tools, labs, and agents.
 
-The generated docs change with installed capabilities. Without the QEMU lab they say static-only; with it they expose `opal lab run --recipe run-script` and the six canary checks.
+The generated docs change with installed capabilities. Without the QEMU lab they say static-only; with it they expose `opal lab run --recipe run-script` and the seven canary checks.
 
 ## Customization
 
