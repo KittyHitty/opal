@@ -64,22 +64,23 @@ Zip, tar, tar.gz, and tgz files are unpacked under the case's `unpacked/` direct
 
 ## QEMU lab
 
-{{if .Labs}}The QEMU lab runs an x86_64 Linux guest with a minimal initramfs containing busybox, the guest observer, and one script. There are no virtio drives or shared folders. Each run boots a fresh guest, so writes disappear with it. Loopback runs an in-guest fake internet: DNS resolves every name to loopback, HTTP requests are logged and answered with a fixed body, and HTTPS ClientHello SNI is logged. QEMU user networking is restricted; direct-IP egress is dropped and not emulated.
+{{if .Labs}}The QEMU lab runs an x86_64 Linux guest with a minimal initramfs containing busybox, the guest observer, and one shell script or ELF64 binary. There are no virtio drives or shared folders. Each run boots a fresh guest, so writes disappear with it. Loopback runs an in-guest fake internet: DNS resolves every name to loopback, HTTP requests are logged and answered with a fixed body, and HTTPS ClientHello SNI is logged. QEMU user networking is restricted; direct-IP egress is dropped and not emulated.
 
 - `opal lab status` — show the backend and check that files are present.
 - `opal lab canary` — boot the guest and check isolation: host canary invisible, read blocked, fake DNS/HTTP logged, direct egress blocked, guest writes absent from the host, clean exit.
-- `opal lab run --case <case-id> --recipe run-script --json` — run one script file from the case sample.
+- `opal lab run --case <case-id> --recipe run-script --json` — run one shell script from the case sample.
+- `opal lab run --case <case-id> --recipe run-binary --json` — run one x86_64 Linux ELF64 binary from the case sample.
 - `opal lab install` — fetch or verify the backend. `opal install` normally does this automatically.
 - `opal lab remove` — delete the lab files and return to static-only mode.
 
-The only recipe is `run-script`. It runs the sample under `/bin/sh` (busybox) inside the guest. It is not a native-binary, package, document, or installer recipe. QEMU runs on x86_64 hosts with TCG on Windows, KVM on Linux when `/dev/kvm` exists, and HVF on macOS when QEMU is installed.
-{{else}}No lab is installed. Run `opal lab install` to fetch the QEMU backend and enable the `run-script` recipe.{{end}}
+Recipes: `run-script` runs the sample under `/bin/sh` (busybox); `run-binary` places the sample at `/work/target` and executes it. Neither supports package managers, documents, installers, Windows PE, macOS Mach-O, or other architectures. QEMU runs on x86_64 hosts with TCG on Windows, KVM on Linux when `/dev/kvm` exists, and HVF on macOS when QEMU is installed.
+{{else}}No lab is installed. Run `opal lab install` to fetch the QEMU backend and enable the `run-script` and `run-binary` recipes.{{end}}
 
 ## Limits
 
 - Static patterns can be evaded by obfuscation, encryption, packing, or native code.
 - Imports and strings are capability hints, not proof of execution.
-{{if .Labs}}- Dynamic observation covers one shell script in a Linux guest. Native binaries, Windows/macOS apps, packages, and documents are not covered.
+{{if .Labs}}- Dynamic observation covers one shell script or one x86_64 Linux ELF binary in a Linux guest. Windows/macOS apps, other binary formats, packages, and documents are not covered.
 - The fake internet answers DNS, HTTP, and logs HTTPS SNI. It does not decrypt TLS or simulate arbitrary TCP/UDP services; direct-IP and non-HTTP traffic fail.
 {{else}}- Runtime behavior, network callbacks, dropped files, and persistence changes are not observed by this build.
 {{end}}- Local antivirus is not queried by this build.

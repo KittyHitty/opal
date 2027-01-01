@@ -8,14 +8,14 @@ This repository contains the installer, its README, and the installer source. Ev
 
 ## Status
 
-Version 1.0.0 includes the first real isolation lab:
+Version 1.1.0 includes the first real isolation lab:
 
 - Signed release bootstrap for Windows, Linux, and macOS.
 - One small `opal` binary with install, doctor, case, report, lab, sync, and agent-skill setup.
 - Generated `AGENTS.md`, `INSTRUCTIONS.md`, `GUIDE.md`, `policy.json`, and an Agent Skills-compliant `SKILL.md`.
 - Agent adapters for OpenCode, Claude Code, and Codex.
 - Static analyzers for source patterns, manifests, archives, PDFs, PE imports, ELF imports, prompt injection, and endpoints.
-- **QEMU lab**: a disposable x86_64 Linux guest with no host mounts. One recipe, `run-script`, executes a single shell script and captures stdout, stderr, file changes, network requests, and exit status.
+- **QEMU lab**: a disposable x86_64 Linux guest with no host mounts. Two recipes, `run-script` and `run-binary` (x86_64 Linux ELF64), execute a single target and capture stdout, stderr, file changes, network requests, and exit status.
 - **In-guest fake internet**: every DNS name resolves to loopback, HTTP requests are logged and answered with a fixed body, and HTTPS ClientHello SNI is logged. QEMU user networking is restricted; direct-IP egress fails and is not emulated.
 - **Isolation canary** checked during install. It verifies boot, host-canary invisibility, blocked host read, working fake DNS/HTTP with logs, blocked direct egress, guest-local writes, and clean exit.
 - Shareable HTML and Markdown reports, custom playbook/overlay merging, and a synthetic demo.
@@ -24,7 +24,7 @@ Not implemented yet:
 
 - Windows, macOS, Android, or full-distro guest labs.
 - TLS decryption, arbitrary TCP/UDP service emulation, or packet capture beyond DNS/HTTP/SNI events.
-- Recipes for native binaries, packages, documents, installers, or GUI apps.
+- Recipes for Windows/macOS binaries, packages, documents, installers, or GUI apps.
 - Local antivirus bridge.
 - External tool-pack installation and custom recipes.
 
@@ -85,6 +85,7 @@ opal lab status
 opal lab canary
 opal lab install
 opal lab run --case <case-id> --recipe run-script --json
+opal lab run --case <case-id> --recipe run-binary --json
 opal lab remove
 opal demo
 opal doctor
@@ -112,11 +113,11 @@ opal tool list
 
 The lab runs a fresh x86_64 Linux guest for each experiment. The initramfs contains only the guest observer, busybox, and the recipe script. QEMU is started with restricted user networking (`restrict=on`), `-no-reboot`, and no disk or shared-folder devices. The guest writes structured JSON lines to the serial console; the host reads them once the guest exits.
 
-The only recipe is `run-script`:
+Recipes:
 
-- Target must be a single `.sh` file or a script with a shell shebang, at most 256 KB.
-- Runs under `/bin/sh` (busybox), with a fake environment and cwd `/work`.
-- Captures stdout, stderr, file creation/modification/deletion in `/work`, `/home/user`, and `/tmp`, and exit code.
+- `run-script` — target must be a single `.sh` file or a script with a shell shebang, at most 256 KB. Runs under `/bin/sh` (busybox) with a fake environment and cwd `/work`.
+- `run-binary` — target must be an x86_64 little-endian ELF64 binary, at most 64 MB. It is placed at `/work/target` and executed. Windows PE, macOS Mach-O, and other architectures are rejected.
+- Both capture stdout, stderr, file creation/modification/deletion in `/work`, `/home/user`, and `/tmp`, and exit code.
 - QEMU timeout is 60 seconds; the in-guest recipe timeout is 25 seconds.
 - No host filesystem is mounted.
 
@@ -181,7 +182,7 @@ Generated docs live under `~/.opal`:
 - `policy.json` — machine-readable capability and permission record.
 - `lock.json` — installed version, tools, labs, and agents.
 
-The generated docs change with installed capabilities. Without the QEMU lab they say static-only; with it they expose `opal lab run --recipe run-script` and the seven canary checks.
+The generated docs change with installed capabilities. Without the QEMU lab they say static-only; with it they expose `opal lab run --recipe run-script`, `run-binary`, and the seven canary checks.
 
 ## Customization
 
@@ -273,8 +274,8 @@ Then sign:
 ```sh
 ../dist/opal-release manifest \
   -key ../dist/keys/private.pem \
-  -base-url https://github.com/KittyHitty/opal/releases/download/v1.0.0 \
-  -version 1.0.0 \
+  -base-url https://github.com/KittyHitty/opal/releases/download/v1.1.0 \
+  -version 1.1.0 \
   -artifacts ../dist/release \
   -out ../dist/release
 ```

@@ -21,7 +21,7 @@ Static analyzers:
 {{range .Tools}}- `{{.Name}}`: {{.Description}}
 {{end}}
 Isolation labs:
-{{if .Labs}}{{range .Labs}}- `{{.}}`: disposable QEMU Linux guest with no host mounts. In-guest fake DNS/HTTP/HTTPS logs network attempts; direct egress is blocked. Only the `run-script` recipe is enabled.
+{{if .Labs}}{{range .Labs}}- `{{.}}`: disposable QEMU Linux guest with no host mounts. In-guest fake DNS/HTTP/HTTPS logs network attempts; direct egress is blocked. Recipes: `run-script` and `run-binary` (x86_64 Linux ELF only).
 {{end}}{{else}}- None. Arbitrary targets are not executed. Static analysis only.
 {{end}}
 Agent integrations: {{range $i, $a := .Agents}}{{if $i}}, {{end}}`{{$a}}`{{end}}{{if not .Agents}}none{{end}}
@@ -34,7 +34,8 @@ Agent integrations: {{range $i, $a := .Agents}}{{if $i}}, {{end}}`{{$a}}`{{end}}
 - `opal case analyze <case-id> --json` — analyze an existing case
 - `opal case show <case-id> --json` — read the latest report
 - `opal case list --json` — list local cases
-{{if .Labs}}- `opal lab run --case <case-id> --recipe run-script --json` — run one script file in the QEMU guest and attach its telemetry
+{{if .Labs}}- `opal lab run --case <case-id> --recipe run-script --json` — run one shell script in the QEMU guest and attach its telemetry
+- `opal lab run --case <case-id> --recipe run-binary --json` — run one x86_64 Linux ELF binary in the QEMU guest
 - `opal lab canary` — verify guest isolation
 {{end}}- `opal sync` — regenerate docs, policy, and adapters after custom edits
 
@@ -45,6 +46,6 @@ Agent integrations: {{range $i, $a := .Agents}}{{if $i}}, {{end}}`{{$a}}`{{end}}
 3. Separate observed facts from inference. Cite finding IDs and `file:line` evidence.
 4. State the outcome exactly: `Observed capability gap`, `Indicators found`, `No gap observed within static coverage`, or `Inconclusive`.
 5. If the report says no isolation lab was used, do not imply the target was executed.
-{{if .Labs}}6. When the target is a single script file and static evidence is not enough, run `opal lab run --case <case-id> --recipe run-script --json`. This is the only dynamic recipe. Do not use it for directories, archives, binaries, or other targets.
+{{if .Labs}}6. When the target is a single file and static evidence is not enough, run `opal lab run --case <case-id> --recipe run-script --json` for a shell script, or `--recipe run-binary` for an x86_64 Linux ELF binary. Do not use lab recipes for directories, archives, other binary formats, or Windows/macOS executables.
 {{else}}6. No isolation lab is installed. Do not run dynamic experiments.
 {{end}}7. Present: bottom line, key findings, important gaps, and a short next step.

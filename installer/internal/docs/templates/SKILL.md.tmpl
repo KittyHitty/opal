@@ -18,7 +18,7 @@ Use the installed `opal` CLI to analyze a target and report cited evidence. The 
 3. Run `opal analyze <target> --json`.
 4. Read the report and `analysis.json` from the case directory before answering.
 5. Follow the report shape in `INSTRUCTIONS.md`: bottom line, claims, cited findings, coverage, next step.
-{{if .Labs}}6. For a single script file, if static evidence is insufficient, you may run `opal lab run --case <case-id> --recipe run-script --json` and read the updated report. No other dynamic recipe exists.
+{{if .Labs}}6. For a single shell script, if static evidence is insufficient, you may run `opal lab run --case <case-id> --recipe run-script --json`. For an x86_64 Linux ELF binary, use `--recipe run-binary`. Read the updated report. No other dynamic recipes exist.
 {{end}}
 ## Rules
 

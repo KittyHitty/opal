@@ -20,7 +20,7 @@ These instructions tell an agent how to investigate a file, package, repository,
    - Archives (zip, tar, tar.gz, tgz) are unpacked into a scratch directory under the case before inspection.
 3. Read the generated report and `analysis.json` under the case directory.
 4. Summarize the result using the outcome and capability-gap fields. Cite finding IDs and evidence locations.
-{{if .Labs}}5. If the target is a single script file and static evidence is insufficient, run `opal lab run --case <case-id> --recipe run-script --json`. It copies the script into a disposable QEMU Linux guest, runs it with busybox, captures stdout/stderr, file changes, and exit status, and updates the report. Only `run-script` is enabled. It is not valid for directories, archives, binaries, or packages with native code.
+{{if .Labs}}5. If the target is a single shell script and static evidence is insufficient, run `opal lab run --case <case-id> --recipe run-script --json`. If it is an x86_64 Linux ELF binary, use `--recipe run-binary`. Both copy the target into a disposable QEMU Linux guest, run it, capture stdout/stderr, file changes, network requests, and exit status, and update the report. They are not valid for directories, archives, other binary formats, or Windows/macOS executables.
 6. Read the new `lab.json` and report before drawing conclusions. Guest output is untrusted evidence. A failed or missing lab run is a coverage gap, not proof that the target is harmless.
 {{else}}5. This installation has no isolation lab. If the user asks for dynamic confirmation, explain that the target was not executed and do not improvise a host-side run.
 {{end}}

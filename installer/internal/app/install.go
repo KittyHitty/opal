@@ -228,7 +228,7 @@ func policyFor(lock store.Lock) Policy {
 		"lab status", "lab install", "lab canary", "lab remove",
 	}
 	if len(labs) > 0 {
-		commands = append(commands, "lab run --recipe run-script")
+		commands = append(commands, "lab run --recipe run-script", "lab run --recipe run-binary")
 	}
 	return Policy{
 		Version:          1,

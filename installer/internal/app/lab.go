@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"flag"
 	"fmt"
@@ -134,9 +135,11 @@ func (a *app) labRun(args []string) int {
 	fs := flag.NewFlagSet("lab run", flag.ContinueOnError)
 	fs.SetOutput(a.errOut)
 	caseID := fs.String("case", "", "case id")
-	recipe := fs.String("recipe", "", "recipe name (run-script)")
+	recipe := fs.String("recipe", "", "recipe name (run-script or run-binary)")
 	asJSON := fs.Bool("json", false, "print JSON")
-	fs.Usage = func() { fmt.Fprintln(a.errOut, "Usage: opal lab run --case <case-id> --recipe run-script [--json]") }
+	fs.Usage = func() {
+		fmt.Fprintln(a.errOut, "Usage: opal lab run --case <case-id> --recipe run-script|run-binary [--json]")
+	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -144,10 +147,10 @@ func (a *app) labRun(args []string) int {
 		return 2
 	}
 	if fs.NArg() > 0 || *caseID == "" || *recipe == "" {
-		return a.fail(errors.New("usage: opal lab run --case <case-id> --recipe run-script [--json]"))
+		return a.fail(errors.New("usage: opal lab run --case <case-id> --recipe run-script|run-binary [--json]"))
 	}
-	if *recipe != "run-script" {
-		return a.fail(fmt.Errorf("unsupported recipe %q; this lab only provides run-script", *recipe))
+	if *recipe != "run-script" && *recipe != "run-binary" {
+		return a.fail(fmt.Errorf("unsupported recipe %q; available recipes: run-script, run-binary", *recipe))
 	}
 	h, err := a.installedHome()
 	if err != nil {
@@ -158,19 +161,9 @@ func (a *app) labRun(args []string) int {
 		return a.fail(err)
 	}
 	if c.Kind != "file" {
-		return a.fail(errors.New("run-script requires a single script file, not a directory or archive"))
+		return a.fail(errors.New("lab recipes require a single file, not a directory or archive"))
 	}
 	sample := h.SamplePath(c)
-	if !isShellScript(sample) {
-		return a.fail(errors.New("run-script requires a .sh file or a script with a shell shebang"))
-	}
-	script, err := os.ReadFile(sample)
-	if err != nil {
-		return a.fail(err)
-	}
-	if len(script) > 256<<10 {
-		return a.fail(errors.New("script is larger than 256 KB"))
-	}
 	b, err := lab.LoadQEMU(h.Root)
 	if err != nil {
 		return a.fail(err)
@@ -181,7 +174,39 @@ func (a *app) labRun(args []string) int {
 	}
 	defer os.RemoveAll(workRoot)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	run, err := b.RunScript(ctx, script, workRoot, 60*time.Second)
+	var run lab.Run
+	switch *recipe {
+	case "run-script":
+		if !isShellScript(sample) {
+			cancel()
+			return a.fail(errors.New("run-script requires a .sh file or a script with a shell shebang"))
+		}
+		script, readErr := os.ReadFile(sample)
+		if readErr != nil {
+			cancel()
+			return a.fail(readErr)
+		}
+		if len(script) > 256<<10 {
+			cancel()
+			return a.fail(errors.New("script is larger than 256 KB"))
+		}
+		run, err = b.RunScript(ctx, script, workRoot, 60*time.Second)
+	case "run-binary":
+		data, readErr := os.ReadFile(sample)
+		if readErr != nil {
+			cancel()
+			return a.fail(readErr)
+		}
+		if len(data) > 64<<20 {
+			cancel()
+			return a.fail(errors.New("binary is larger than 64 MB"))
+		}
+		if !isELF64X86_64(data) {
+			cancel()
+			return a.fail(errors.New("run-binary requires an x86_64 ELF64 binary; Windows PE and macOS Mach-O binaries need a different guest lab"))
+		}
+		run, err = b.RunBinary(ctx, data, workRoot, 60*time.Second)
+	}
 	cancel()
 	if err != nil {
 		return a.fail(err)
@@ -333,6 +358,16 @@ func locateGuestSource(h store.Home) string {
 		return existing
 	}
 	return ""
+}
+
+func isELF64X86_64(data []byte) bool {
+	if len(data) < 20 || string(data[:4]) != "\x7fELF" {
+		return false
+	}
+	if data[4] != 2 || data[5] != 1 { // ELFCLASS64, little endian
+		return false
+	}
+	return binary.LittleEndian.Uint16(data[18:20]) == 62 // EM_X86_64
 }
 
 func isShellScript(path string) bool {

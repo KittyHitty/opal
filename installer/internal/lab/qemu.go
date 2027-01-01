@@ -77,9 +77,24 @@ func accelerator() string {
 	return "tcg,thread=multi"
 }
 
-// RunScript boots a disposable Linux guest, runs script as root inside it, and
-// returns serial telemetry. There are no host mounts and no network device.
+// RunScript boots a disposable Linux guest, runs a shell script as root inside
+// it, and returns serial telemetry.
 func (b QEMUBackend) RunScript(ctx context.Context, script []byte, workRoot string, timeout time.Duration) (Run, error) {
+	return b.run(ctx, "run-script", script, nil, workRoot, timeout)
+}
+
+// RunBinary boots a disposable Linux guest and executes an x86_64 ELF binary
+// placed at /work/target. The caller is responsible for validating the ELF.
+func (b QEMUBackend) RunBinary(ctx context.Context, binary []byte, workRoot string, timeout time.Duration) (Run, error) {
+	if len(binary) == 0 || len(binary) > 64<<20 {
+		return Run{}, errors.New("binary must be between 1 byte and 64 MB")
+	}
+	wrapper := []byte("#!/bin/sh\nexec /work/target\n")
+	extra := []cpioEntry{{name: "work/target", mode: 0o100755, data: binary}}
+	return b.run(ctx, "run-binary", wrapper, extra, workRoot, timeout)
+}
+
+func (b QEMUBackend) run(ctx context.Context, recipe string, script []byte, extra []cpioEntry, workRoot string, timeout time.Duration) (Run, error) {
 	if len(bytes.TrimSpace(script)) == 0 {
 		return Run{}, errors.New("recipe script is empty")
 	}
@@ -93,7 +108,7 @@ func (b QEMUBackend) RunScript(ctx context.Context, script []byte, workRoot stri
 		return Run{}, err
 	}
 	initrd := filepath.Join(workRoot, "initramfs.cpio.gz")
-	if err := buildInitramfs(b, script, initrd); err != nil {
+	if err := buildInitramfs(b, script, extra, initrd); err != nil {
 		return Run{}, err
 	}
 	serialPath := filepath.Join(workRoot, "serial.log")
@@ -185,7 +200,7 @@ loop:
 	run := Run{
 		ID:         "r1",
 		Provider:   "qemu",
-		Recipe:     "run-script",
+		Recipe:     recipe,
 		Status:     "completed",
 		DurationMS: time.Since(started).Milliseconds(),
 		Note:       fmt.Sprintf("QEMU %s Linux guest (x86_64, %s). No host mounts. QEMU user networking is restricted; DNS and HTTP are answered by an in-guest fake internet that logs requests. Direct IP egress is blocked.", b.Version, accel),
@@ -375,7 +390,7 @@ type cpioEntry struct {
 	data []byte
 }
 
-func buildInitramfs(b QEMUBackend, script []byte, dst string) error {
+func buildInitramfs(b QEMUBackend, script []byte, extra []cpioEntry, dst string) error {
 	guest, err := os.ReadFile(b.Guest)
 	if err != nil {
 		return fmt.Errorf("read guest observer: %w", err)
@@ -396,8 +411,9 @@ func buildInitramfs(b QEMUBackend, script []byte, dst string) error {
 		{name: "work", mode: 0o040755},
 		{name: "init", mode: 0o100755, data: guest},
 		{name: "bin/busybox", mode: 0o100755, data: busybox},
-		{name: "recipe.sh", mode: 0o100644, data: script},
 	}
+	entries = append(entries, extra...)
+	entries = append(entries, cpioEntry{name: "recipe.sh", mode: 0o100644, data: script})
 	var cpio bytes.Buffer
 	ino := uint32(1)
 	for _, e := range entries {
